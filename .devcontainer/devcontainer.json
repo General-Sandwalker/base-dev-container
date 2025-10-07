@@ -1,5 +1,5 @@
 {
-    "name": "base-development-image",
+    "name": "development-container-act1",
     "image": "basedevcontainer:latest",
     "workspaceFolder": "/workspaces/",
     "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces,type=bind,consistency=cached",
