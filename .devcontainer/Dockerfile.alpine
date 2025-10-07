@@ -34,24 +34,59 @@ RUN apk add --no-cache \
     zig \
     cmake \
     ninja \
-    kotlin
-
-# Rust toolchain with Android targets
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && \
-    /root/.cargo/bin/rustup target add \
-        aarch64-linux-android \
-        armv7-linux-androideabi \
-        i686-linux-android \
-        x86_64-linux-android
-
+    cmake \
+    ninja \
+    lld \
+    llvm \
+    ffmpeg
+    
+# Environment variables
 ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 ENV ANDROID_SDK_ROOT=/opt/android-sdk
 ENV FLUTTER_HOME=/opt/flutter
 ENV PATH=$FLUTTER_HOME/bin:/root/.cargo/bin:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH
 
+
+# Android SDK command-line tools
+RUN mkdir -p $ANDROID_SDK_ROOT/cmdline-tools && \
+    wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip && \
+    unzip -q /tmp/cmdline-tools.zip -d $ANDROID_SDK_ROOT/cmdline-tools && \
+    mv $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools $ANDROID_SDK_ROOT/cmdline-tools/latest && \
+    rm /tmp/cmdline-tools.zip
+
+# Android platforms, build-tools, NDK, and licenses
+RUN yes | sdkmanager --licenses && \
+    sdkmanager --sdk_root=$ANDROID_SDK_ROOT \
+    "platform-tools" \
+    "platforms;android-29" \
+    "platforms;android-30" \
+    "platforms;android-33" \
+    "platforms;android-34" \
+    "build-tools;29.0.3" \
+    "build-tools;34.0.0" \
+    "cmake;3.22.1" \
+    "ndk;26.1.10909125"
+
+
+# Rust toolchain with Android targets and webassembly
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && \
+    /root/.cargo/bin/rustup target add \
+    aarch64-linux-android \
+    armv7-linux-androideabi \
+    i686-linux-android \
+    x86_64-linux-android \
+    wasm32-unknown-unknown && \
+    /root/.cargo/bin/rustup component add rust-src rustfmt clippy llvm-tools-preview
+
+# Rust global tooling
+RUN /root/.cargo/bin/cargo install \
+    cargo-make \
+    cargo-ndk
+
+
 # Node global tooling
 RUN npm install -g npm@latest && \
-    npm install -g create-next-app create-react-app @angular/cli
+    npm install -g create-next-app create-react-app @angular/cli 
 
 # Starship prompt
 RUN sh -c "$(curl -fsSL https://starship.rs/install.sh)" -- -y
@@ -84,26 +119,6 @@ COPY starship.toml /root/.config/starship.toml
 
 RUN which chsh > /dev/null && chsh -s /bin/zsh || true
 
-# Android SDK command-line tools
-RUN mkdir -p $ANDROID_SDK_ROOT/cmdline-tools && \
-    wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip && \
-    unzip -q /tmp/cmdline-tools.zip -d $ANDROID_SDK_ROOT/cmdline-tools && \
-    mv $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools $ANDROID_SDK_ROOT/cmdline-tools/latest && \
-    rm /tmp/cmdline-tools.zip
-
-# Android platforms, build-tools, NDK, and licenses
-RUN yes | sdkmanager --licenses && \
-    sdkmanager --sdk_root=$ANDROID_SDK_ROOT \
-        "platform-tools" \
-        "platforms;android-29" \
-        "platforms;android-30" \
-        "platforms;android-33" \
-        "platforms;android-34" \
-        "build-tools;29.0.3" \
-        "build-tools;34.0.0" \
-        "cmake;3.22.1" \
-        "ndk;26.1.10909125"
-
 # Flutter SDK
 RUN git clone --filter=blob:none --single-branch --depth 1 https://github.com/flutter/flutter.git -b stable $FLUTTER_HOME && \
     flutter precache --android && \
@@ -113,3 +128,7 @@ RUN git clone --filter=blob:none --single-branch --depth 1 https://github.com/fl
 
 # Clean up
 RUN rm -rf /var/cache/apk/*
+
+# Set default shell to zsh
+CMD [ "zsh" ]
+
