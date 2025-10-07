@@ -1,0 +1,115 @@
+FROM alpine:latest
+
+# Base toolchain and runtimes
+RUN apk add --no-cache \
+    sqlite \
+    curl \
+    gnupg \
+    git \
+    bash \
+    bash-completion \
+    build-base \
+    ca-certificates \
+    wget \
+    micro \
+    unzip \
+    zip \
+    xz \
+    gcompat \
+    zsh \
+    zsh-autosuggestions \
+    zsh-syntax-highlighting \
+    python3 \
+    py3-pip \
+    openssh \
+    openjdk21 \
+    maven \
+    gradle \
+    docker-cli \
+    docker-compose \
+    bat \
+    nodejs \
+    npm \
+    clang \
+    zig \
+    cmake \
+    ninja \
+    kotlin
+
+# Rust toolchain with Android targets
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && \
+    /root/.cargo/bin/rustup target add \
+        aarch64-linux-android \
+        armv7-linux-androideabi \
+        i686-linux-android \
+        x86_64-linux-android
+
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+ENV FLUTTER_HOME=/opt/flutter
+ENV PATH=$FLUTTER_HOME/bin:/root/.cargo/bin:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH
+
+# Node global tooling
+RUN npm install -g npm@latest && \
+    npm install -g create-next-app create-react-app @angular/cli
+
+# Starship prompt
+RUN sh -c "$(curl -fsSL https://starship.rs/install.sh)" -- -y
+
+# Zsh plugins and config
+RUN mkdir -p /root/.zsh/plugins && \
+    git clone https://github.com/zsh-users/zsh-autosuggestions /root/.zsh/plugins/zsh-autosuggestions && \
+    git clone https://github.com/zsh-users/zsh-syntax-highlighting.git /root/.zsh/plugins/zsh-syntax-highlighting
+
+RUN { \
+    echo 'autoload -U compinit && compinit'; \
+    echo 'source /root/.zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh'; \
+    echo 'source /root/.zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh'; \
+    echo 'eval "$(starship init zsh)"'; \
+    echo 'export HISTFILE=~/.zsh_history'; \
+    echo 'export HISTSIZE=10000'; \
+    echo 'export SAVEHIST=10000'; \
+    echo 'setopt appendhistory'; \
+    } > /root/.zshrc
+
+RUN { \
+    echo 'if [ -f /etc/bash_completion ]; then'; \
+    echo '    . /etc/bash_completion'; \
+    echo 'fi'; \
+    echo 'eval "$(starship init bash)"'; \
+    } >> /root/.bashrc
+
+RUN mkdir -p /root/.config
+COPY starship.toml /root/.config/starship.toml
+
+RUN which chsh > /dev/null && chsh -s /bin/zsh || true
+
+# Android SDK command-line tools
+RUN mkdir -p $ANDROID_SDK_ROOT/cmdline-tools && \
+    wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip && \
+    unzip -q /tmp/cmdline-tools.zip -d $ANDROID_SDK_ROOT/cmdline-tools && \
+    mv $ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools $ANDROID_SDK_ROOT/cmdline-tools/latest && \
+    rm /tmp/cmdline-tools.zip
+
+# Android platforms, build-tools, NDK, and licenses
+RUN yes | sdkmanager --licenses && \
+    sdkmanager --sdk_root=$ANDROID_SDK_ROOT \
+        "platform-tools" \
+        "platforms;android-29" \
+        "platforms;android-30" \
+        "platforms;android-33" \
+        "platforms;android-34" \
+        "build-tools;29.0.3" \
+        "build-tools;34.0.0" \
+        "cmake;3.22.1" \
+        "ndk;26.1.10909125"
+
+# Flutter SDK
+RUN git clone --filter=blob:none --single-branch --depth 1 https://github.com/flutter/flutter.git -b stable $FLUTTER_HOME && \
+    flutter precache --android && \
+    flutter config --android-sdk $ANDROID_SDK_ROOT && \
+    yes | flutter doctor --android-licenses && \
+    flutter doctor -v
+
+# Clean up
+RUN rm -rf /var/cache/apk/*
